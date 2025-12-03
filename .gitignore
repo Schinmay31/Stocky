@@ -1,0 +1,28 @@
+# Binaries
+/bin/
+/build/
+/out/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Go specific
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Go workspace
+vendor/
+
+# IDE/editor files
+.idea/
+.vscode/
+
+# Env files
+.env
+
+# Logs
+*.log
