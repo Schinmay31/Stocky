@@ -103,10 +103,11 @@ type PortfolioHolding struct {
 //
 
 type StockPrice struct {
-	StockSymbol string    `gorm:"type:text;primaryKey"`
-	PriceInINR  float64   `gorm:"type:numeric(18,4);not null"`
-	Exchange	string    `gorm:"type:text;not null"`
-	UpdatedAt   time.Time `gorm:"autoUpdateTime"`
+    ID              uuid.UUID `gorm:"type:uuid;primaryKey"`
+    StockSymbol     string    `gorm:"type:text;unique;not null"`
+    PriceNSE        float64   `gorm:"type:numeric(18,4);not null"`
+    PriceBSE        float64   `gorm:"type:numeric(18,4);not null"`
+    UpdatedAt       time.Time `gorm:"autoUpdateTime"`
 }
 
 //
@@ -118,6 +119,7 @@ type StockPrice struct {
 type StockPriceHistory struct {
 	ID          uuid.UUID `gorm:"type:uuid;primaryKey"`
 	StockSymbol string    `gorm:"type:text;not null"`
-	PriceInINR  float64   `gorm:"type:numeric(18,4);not null"`
-	CapturedAt  time.Time `gorm:"not null"`
+	PriceNSE    float64   `gorm:"type:numeric(18,4);not null"`
+	PriceBSE    float64   `gorm:"type:numeric(18,4);not null"`
+	CapturedAt  time.Time `gorm:"not null"` // usually end-of-day
 }

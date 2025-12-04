@@ -14,11 +14,11 @@ type StockPriceHistoryRepository struct {
 	Ctx context.Context
 }
 
-func NewStockPriceHistoryRepository(db *gorm.DB, ctx context.Context) *StockPriceHistoryRepository {
-	return &StockPriceHistoryRepository{DB: db, Ctx: ctx}
+func NewStockPriceHistoryRepository(db *gorm.DB) *StockPriceHistoryRepository {
+	return &StockPriceHistoryRepository{DB: db}
 }
 
-func (r *StockPriceHistoryRepository) CreateSnapshot(snapshot *model.StockPriceHistory) error {
+func (r *StockPriceHistoryRepository) CreateSnapshot(ct context.Context, snapshot *model.StockPriceHistory) error {
 	return r.DB.WithContext(r.Ctx).Create(snapshot).Error
 }
 
@@ -30,4 +30,22 @@ func (r *StockPriceHistoryRepository) GetSnapshots(stockSymbol string, from, to 
 		return nil, err
 	}
 	return snapshots, nil
+}
+
+func (r *StockPriceHistoryRepository) GetPriceOnDate(ctx context.Context, symbol string, day time.Time) (*model.StockPriceHistory, error) {
+    start := day.Truncate(24 * time.Hour)
+    end := start.Add(24 * time.Hour)
+
+    var entry model.StockPriceHistory
+
+    err := r.DB.WithContext(ctx).
+        Where("stock_symbol = ?", symbol).
+        Where("captured_at >= ? AND captured_at < ?", start, end).
+        First(&entry).Error
+
+    if err != nil {
+        return nil, err
+    }
+
+    return &entry, nil
 }

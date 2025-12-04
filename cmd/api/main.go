@@ -18,7 +18,9 @@ import (
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 
+	"stocky/internal/cron"
 	"stocky/internal/handler"
+	"stocky/internal/repository"
 	"stocky/internal/service"
 	"stocky/internal/worker"
 
@@ -45,6 +47,7 @@ func initDB() {
 		&models.Transaction{},
 		&models.LedgerEntry{},
 		&models.PortfolioHolding{},
+		&models.StockPrice{},
 	); err != nil {
 		logrus.Fatal("Failed to migrate database: ", err)
 	}
@@ -67,6 +70,31 @@ func initDB() {
 		}
 
 		logrus.Info("Seeded 5 users")
+	}
+
+	//  seed 10 Indian stock prices if table empty  10 nse + 10bse
+	var stockCount int64
+	db.Model(&models.StockPrice{}).Count(&stockCount)
+
+	if stockCount == 0 {
+		stockPrices := []models.StockPrice{
+			{ID: uuid.New(), StockSymbol: "RELIANCE", PriceNSE: 2500.10, PriceBSE: 2501.00},
+			{ID: uuid.New(), StockSymbol: "TCS", PriceNSE: 3450.60, PriceBSE: 3450.30},
+			{ID: uuid.New(), StockSymbol: "INFY", PriceNSE: 1560.75, PriceBSE: 1560.00},
+			{ID: uuid.New(), StockSymbol: "HDFCBANK", PriceNSE: 1685.25, PriceBSE: 1686.00},
+			{ID: uuid.New(), StockSymbol: "ICICIBANK", PriceNSE: 965.40, PriceBSE: 966.00},
+			{ID: uuid.New(), StockSymbol: "SBIN", PriceNSE: 645.80, PriceBSE: 646.00},
+			{ID: uuid.New(), StockSymbol: "HINDUNILVR", PriceNSE: 2540.00, PriceBSE: 2539.93},
+			{ID: uuid.New(), StockSymbol: "BAJFINANCE", PriceNSE: 7100.90, PriceBSE: 7101.00},
+			{ID: uuid.New(), StockSymbol: "ITC", PriceNSE: 440.55, PriceBSE: 440.00},
+			{ID: uuid.New(), StockSymbol: "LT", PriceNSE: 3420.30, PriceBSE: 3421.00},
+		}
+
+		if err := db.Create(&stockPrices).Error; err != nil {
+			logrus.Fatal("Failed to seed stock prices: ", err)
+		}
+
+		logrus.Info("Seeded 10 Indian stock prices")
 	}
 
 	DB = db
@@ -118,9 +146,13 @@ func main() {
 	// Initialize Service and Handler
 	rewardService := service.NewRewardService(queue, DB, logger)
 	rewardHandler := handler.NewRewardHandler(rewardService, logger)
+	portfolioService := service.NewPortfolioService(DB, logger)
+	portfolioHandler := handler.NewPortfolioHandler(portfolioService, logger)
+	StockPriceRepo := repository.NewStockPriceRepository(DB)
+	historyRepo := repository.NewStockPriceHistoryRepository(DB)
 
-	// Start worker(s) with context
-	// Option 1: Single worker
+	// Start worker with context
+	//  Single worker
 	rewardWorker := worker.NewRewardWorker(queue, rewardService, logger)
 	go func() {
 		if err := rewardWorker.Start(ctx); err != nil && err != context.Canceled {
@@ -128,9 +160,13 @@ func main() {
 		}
 	}()
 
-	//  Multiple workers for parallel processing
-	// Uncomment to run 3 workers instead of 1
-	// worker.StartMultiple(ctx, 3, queue, rewardService, logger)
+	// Start stock price cron job &  // Start cron (runs hourly in background)
+	stockCron := cron.NewStockPriceCron(StockPriceRepo, logger)
+	stockCron.RunPriceUpdater()
+
+	// Start stock history cron job
+	historyCron := cron.NewStockHistoryCron(StockPriceRepo, historyRepo, logger)
+	historyCron.RunDailySnapshot() // daily db snapshot
 
 	// Initialize Gin router
 	gin.SetMode(gin.ReleaseMode)
@@ -152,11 +188,20 @@ func main() {
 	// API routes
 	api := r.Group("/api/v1")
 	{
-		api.POST("/reward", rewardHandler.CreateReward)
-		// api.GET("/today-stocks/:userId", rewardHandler.GetTodayStocks)
-		// api.GET("/historical-inr/:userId", rewardHandler.GetHistoricalINR)
-		// api.GET("/stats/:userId", rewardHandler.GetStats)
-		// api.GET("/portfolio/:userId", rewardHandler.GetPortfolio)
+		// Reward module
+		reward := api.Group("/reward")
+		{
+			reward.POST("/", rewardHandler.CreateReward)
+		}
+
+		// Portfolio module
+		portfolio := api.Group("/")
+		{
+			portfolio.GET("/today-stocks/:userId", portfolioHandler.GetTodayStocks)
+			portfolio.GET("/stats/:userId", portfolioHandler.GetStats)
+			portfolio.GET("/historical-inr/:userId", portfolioHandler.GetHistoricalINR)
+			// portfolio.GET("/:userId", portfolioHandler.GetPortfolio)
+		}
 	}
 
 	// Get port
