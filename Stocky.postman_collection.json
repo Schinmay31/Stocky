@@ -1,0 +1,106 @@
+{
+	"info": {
+		"_postman_id": "eb63bce5-c68a-4963-ab5e-e909c96e9eab",
+		"name": "Stocky",
+		"schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+		"_exporter_id": "39565454"
+	},
+	"item": [
+		{
+			"name": "get stats",
+			"request": {
+				"method": "GET",
+				"header": [],
+				"url": {
+					"raw": "http://localhost:8700/api/v1/stats/0a7746ce-0567-404c-944c-3fea74f9b2c7",
+					"protocol": "http",
+					"host": [
+						"localhost"
+					],
+					"port": "8700",
+					"path": [
+						"api",
+						"v1",
+						"stats",
+						"0a7746ce-0567-404c-944c-3fea74f9b2c7"
+					]
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "reward",
+			"request": {
+				"method": "POST",
+				"header": [],
+				"body": {
+					"mode": "raw",
+					"raw": "{\r\n    \"userId\": \"0a7746ce-0567-404c-944c-3fea74f9b2c7\",\r\n    \"stockSymbol\" : \"INFY\", \r\n    \"units\" : 5,\r\n    \"requestId\" : \"aaaaasassssssaaaasa\"      \r\n}",
+					"options": {
+						"raw": {
+							"language": "json"
+						}
+					}
+				},
+				"url": {
+					"raw": "http://localhost:8700/api/v1/reward",
+					"protocol": "http",
+					"host": [
+						"localhost"
+					],
+					"port": "8700",
+					"path": [
+						"api",
+						"v1",
+						"reward"
+					]
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "get today stocks by user",
+			"request": {
+				"method": "GET",
+				"header": [],
+				"url": {
+					"raw": "http://localhost:8700/api/v1/today-stocks/0a7746ce-0567-404c-944c-3fea74f9b2c7",
+					"protocol": "http",
+					"host": [
+						"localhost"
+					],
+					"port": "8700",
+					"path": [
+						"api",
+						"v1",
+						"today-stocks",
+						"0a7746ce-0567-404c-944c-3fea74f9b2c7"
+					]
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "historical-inr",
+			"request": {
+				"method": "GET",
+				"header": [],
+				"url": {
+					"raw": "http://localhost:8700/api/v1/historical-inr/0a7746ce-0567-404c-944c-3fea74f9b2c7",
+					"protocol": "http",
+					"host": [
+						"localhost"
+					],
+					"port": "8700",
+					"path": [
+						"api",
+						"v1",
+						"historical-inr",
+						"0a7746ce-0567-404c-944c-3fea74f9b2c7"
+					]
+				}
+			},
+			"response": []
+		}
+	]
+}
