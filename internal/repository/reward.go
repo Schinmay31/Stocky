@@ -2,49 +2,70 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"time"
 
+	models "stocky/internal/model"
+
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
 type RewardRepository struct {
-	DB  *gorm.DB
-	Ctx context.Context
+	DB *gorm.DB
 }
 
-func NewRewardRepository(db *gorm.DB, ctx context.Context) *RewardRepository {
+func NewRewardRepository(db *gorm.DB) *RewardRepository {
 	return &RewardRepository{
-		DB:  db,
-		Ctx: ctx,
+		DB: db,
 	}
 }
 
-// InsertReward inserts a new row into reward_events.
-// It returns error only.
-func (r *RewardRepository) InsertReward(rewardID, userID, stockSymbol string, units float64) error {
-	now := time.Now()
+// Get reward by request ID
+func (r *RewardRepository) GetByRequestID(ctx context.Context, requestID string) (*models.RewardEvent, error) {
+	var reward models.RewardEvent
 
-	query := `
-		INSERT INTO reward_events (
-			id,
-			user_id,
-			stock_symbol,
-			units,
-			reward_timestamp,
-			status,
-			created_at
-		)
-		VALUES (?, ?, ?, ?, ?, ?, ?)
-	`
+	err := r.DB.WithContext(ctx).
+		Where("request_id = ?", requestID).
+		First(&reward).Error
 
-	return r.DB.WithContext(r.Ctx).Exec(
-		query,
-		rewardID,
-		userID,
-		stockSymbol,
-		units,
-		now,           // reward_timestamp
-		"PENDING",     // status
-		now,           // created_at
-	).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil // not found, not an error
+		}
+		return nil, err
+	}
+
+	return &reward, nil
+}
+
+// Insert a new reward event
+func (r *RewardRepository) InsertReward(
+	ctx context.Context,
+	rewardID string,
+	userID string,
+	stockSymbol string,
+	units float64,
+	requestID string,
+) error {
+
+	reward := &models.RewardEvent{
+		ID:              uuid.MustParse(rewardID),
+		UserID:          uuid.MustParse(userID),
+		StockSymbol:     stockSymbol,
+		Units:           units,
+		RewardTimestamp: time.Now(),
+		Status:          "PENDING",
+		RequestID:       requestID,
+	}
+
+	return r.DB.WithContext(ctx).Create(reward).Error
+}
+
+// Update only status
+func (r *RewardRepository) UpdateRewardStatus(ctx context.Context, rewardID string, status string) error {
+	return r.DB.WithContext(ctx).
+		Model(&models.RewardEvent{}).
+		Where("id = ?", rewardID).
+		Update("status", status).Error
 }

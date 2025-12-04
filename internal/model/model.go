@@ -1,4 +1,4 @@
-package models
+package model
 
 import (
 	"time"
@@ -105,6 +105,7 @@ type PortfolioHolding struct {
 type StockPrice struct {
 	StockSymbol string    `gorm:"type:text;primaryKey"`
 	PriceInINR  float64   `gorm:"type:numeric(18,4);not null"`
+	Exchange	string    `gorm:"type:text;not null"`
 	UpdatedAt   time.Time `gorm:"autoUpdateTime"`
 }
 
