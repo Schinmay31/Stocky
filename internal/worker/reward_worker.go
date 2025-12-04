@@ -116,32 +116,3 @@ func (w *RewardWorker) processNextJob(ctx context.Context) error {
 
 	return nil
 }
-
-// StartMultiple starts multiple worker goroutines for parallel processing
-func StartMultiple(
-	ctx context.Context,
-	count int,
-	queue *redisqueue.RedisQueue,
-	service *service.RewardService,
-	logger *logrus.Logger,
-) {
-	for i := 0; i < count; i++ {
-		workerID := i + 1
-		workerLogger := logger.WithField("worker_id", workerID)
-
-		worker := NewRewardWorker(queue, service, workerLogger.Logger)
-
-		go func(id int) {
-			workerLogger.Infof("Starting worker %d", id)
-			if err := worker.Start(ctx); err != nil {
-				if err != context.Canceled {
-					workerLogger.WithError(err).Errorf("Worker %d stopped with error", id)
-				} else {
-					workerLogger.Infof("Worker %d stopped gracefully", id)
-				}
-			}
-		}(workerID)
-	}
-
-	logger.Infof("Started %d reward workers", count)
-}

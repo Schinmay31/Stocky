@@ -20,6 +20,7 @@ type RewardService struct {
 	RewardRepo      *repository.RewardRepository
 	TransactionRepo *repository.TransactionRepository
 	LedgerRepo      *repository.LedgerRepository
+    StockPriceRepo  *repository.StockPriceRepository
 	DB              *gorm.DB
 	Logger          *logrus.Logger
 }
@@ -36,6 +37,7 @@ func NewRewardService(queue *redisqueue.RedisQueue, db *gorm.DB, logger *logrus.
 		RewardRepo:      repository.NewRewardRepository(db),
 		TransactionRepo: repository.NewTransactionRepository(db),
 		LedgerRepo:      repository.NewLedgerRepository(db),
+        StockPriceRepo:  repository.NewStockPriceRepository(db),
 		Logger:          logger,
 	}
 }
@@ -54,11 +56,21 @@ func (s *RewardService) CreateRewardFromRequest(ctx context.Context, req RewardR
 		return "", "FAILED", errors.New("invalid reward request")
 	}
 
+	// check if stock symbol exists
+	exists, err := s.StockPriceRepo.StockSymbolExists(ctx, req.StockSymbol)
+	if err != nil {
+		return "", "FAILED", err
+	}   
+	if !exists {
+		return "", "FAILED", fmt.Errorf("stock symbol %s does not exist", req.StockSymbol)
+	}
+	
+
 	// Generate reward ID
 	rewardID := uuid.New().String()
 
 	// Insert Reward into reward_events table - ADDED ctx
-	err := s.RewardRepo.InsertReward(ctx, rewardID, req.UserID, req.StockSymbol, req.Units, req.RequestID)
+	err = s.RewardRepo.InsertReward(ctx, rewardID, req.UserID, req.StockSymbol, req.Units, req.RequestID)
 	if err != nil {
 		return "", "FAILED", err
 	}
@@ -85,8 +97,17 @@ func (s *RewardService) getReward(ctx context.Context, id string) (*models.Rewar
 }
 
 func (s *RewardService) fetchPrice(symbol string) (float64, string, error) {
-	// TODO: replace with mock price
-	return 100.50, "NSE", nil
+	stock, err := s.StockPriceRepo.GetPrice(context.Background(), symbol)
+    if err != nil {
+        return 0, "", err
+    }
+    
+    if stock.PriceNSE > stock.PriceBSE {
+        return stock.PriceNSE, "NSE", nil
+    }
+
+    return stock.PriceBSE, "BSE", nil
+
 }
 
 // makeTransaction - ADDED ctx parameter

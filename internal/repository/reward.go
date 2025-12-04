@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	models "stocky/internal/model"
@@ -68,4 +69,53 @@ func (r *RewardRepository) UpdateRewardStatus(ctx context.Context, rewardID stri
 		Model(&models.RewardEvent{}).
 		Where("id = ?", rewardID).
 		Update("status", status).Error
+}
+
+
+func (r *RewardRepository) FetchTodayStocks(ctx context.Context, userID string) (interface{}, error) {
+    // Convert userID string → uuid.UUID
+    uid, err := uuid.Parse(userID)
+    if err != nil {
+        return nil, fmt.Errorf("invalid userID: %w", err)
+    }
+
+    // Compute start + end of today (UTC or DB timezone)
+    now := time.Now()
+    startOfDay := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+    endOfDay := startOfDay.Add(24 * time.Hour)
+
+    var events []models.RewardEvent
+
+    err = r.DB.WithContext(ctx).
+        Where("user_id = ?", uid).
+        Where("reward_timestamp >= ? AND reward_timestamp < ?", startOfDay, endOfDay).
+        Find(&events).
+        Error
+
+    if err != nil {
+        return nil, err
+    }
+
+    return events, nil
+}
+
+
+func (r *RewardRepository) FetchAllRewards(ctx context.Context, userID string) ([]models.RewardEvent, error) {
+    uid, err := uuid.Parse(userID)
+    if err != nil {
+        return nil, fmt.Errorf("invalid userID: %w", err)
+    }
+
+    var events []models.RewardEvent
+
+    err = r.DB.WithContext(ctx).
+        Where("user_id = ?", uid).
+        Order("reward_timestamp ASC").
+        Find(&events).Error
+
+    if err != nil {
+        return nil, err
+    }
+
+    return events, nil
 }

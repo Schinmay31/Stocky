@@ -1,7 +1,6 @@
 package handler
 
 import (
-	"fmt"
 	"net/http"
 	"stocky/internal/service"
 
@@ -30,9 +29,7 @@ func NewRewardHandler(rewardService *service.RewardService,  logger *logrus.Logg
 func (h *RewardHandler) CreateReward(c *gin.Context) {
     
     var req service.RewardRequest
-    
-    fmt.Printf("Incoming Reward Request: %+v\n", req)
-    
+        
     
     if err := c.ShouldBindJSON(&req); err != nil {
         c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
@@ -42,7 +39,6 @@ func (h *RewardHandler) CreateReward(c *gin.Context) {
     // Check for duplicate request
     existingReward, err := h.RewardService.RewardRepo.GetByRequestID(c.Request.Context(), req.RequestID)
 
-    fmt.Printf("Existing Reward Check: %+v, err: %v\n", existingReward, err)
 
     if err == nil && existingReward != nil {
         c.JSON(http.StatusOK, gin.H{
