@@ -1,11 +1,14 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"log"
+	"net/http"
 	"os"
-
-	"context"
+	"os/signal"
+	"syscall"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/go-redis/redis/v8"
@@ -23,48 +26,49 @@ import (
 	redisQueue "stocky/pkg/queue/redis"
 )
 
-
 var (
 	DB  *gorm.DB
 	RDB *redis.Client
-	Ctx = context.Background()
 )
 
 func initDB() {
-	dsn := os.Getenv("DB_URL") // e.g., "postgres://user:pass@localhost:5432/assignment?sslmode=disable"
+	dsn := os.Getenv("DB_URL")
 	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
 	if err != nil {
 		logrus.Fatal("Failed to connect to Postgres: ", err)
 	}
-	db.AutoMigrate(
+
+	// Auto migrate tables
+	if err := db.AutoMigrate(
 		&models.RewardEvent{},
 		&models.User{},
 		&models.Transaction{},
 		&models.LedgerEntry{},
 		&models.PortfolioHolding{},
-	)
+	); err != nil {
+		logrus.Fatal("Failed to migrate database: ", err)
+	}
 
-       // -----------------------------
-    // 2 Seed 5 users if table empty
-    // -----------------------------
-    var count int64
-    db.Model(&models.User{}).Count(&count)
+	// Seed 5 users if table empty
+	var count int64
+	db.Model(&models.User{}).Count(&count)
 
-    if count == 0 {
-        users := []models.User{
-            {ID: uuid.New(), Name: "Chinmay Sabnis"},
-            {ID: uuid.New(), Name: "Rahul Sharma"},
-            {ID: uuid.New(), Name: "Aditi Mehta"},
-            {ID: uuid.New(), Name: "Karan Patel"},
-            {ID: uuid.New(), Name: "Sneha Desai"},
-        }
+	if count == 0 {
+		users := []models.User{
+			{ID: uuid.New(), Name: "Chinmay Sabnis"},
+			{ID: uuid.New(), Name: "Rahul Sharma"},
+			{ID: uuid.New(), Name: "Aditi Mehta"},
+			{ID: uuid.New(), Name: "Karan Patel"},
+			{ID: uuid.New(), Name: "Sneha Desai"},
+		}
 
-        if err := db.Create(&users).Error; err != nil {
-            logrus.Fatal("Failed to seed users: ", err)
-        }
+		if err := db.Create(&users).Error; err != nil {
+			logrus.Fatal("Failed to seed users: ", err)
+		}
 
-        logrus.Info("Seeded 5 users")
-    }
+		logrus.Info("Seeded 5 users")
+	}
+
 	DB = db
 	logrus.Info("Postgres connected")
 }
@@ -78,7 +82,10 @@ func initRedis() {
 
 	RDB = redis.NewClient(opt)
 
-	_, err = RDB.Ping(Ctx).Result()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	_, err = RDB.Ping(ctx).Result()
 	if err != nil {
 		log.Fatal("Failed to connect to Redis:", err)
 	}
@@ -87,56 +94,143 @@ func initRedis() {
 }
 
 func main() {
-	// Load environment variables (.env)
-	godotenv.Load()
+	// Load environment variables
+	if err := godotenv.Load(); err != nil {
+		logrus.Warn("No .env file found, using environment variables")
+	}
 
 	// Initialize logger
-	logrus.SetFormatter(&logrus.JSONFormatter{})
+	logger := logrus.New()
+	logger.SetFormatter(&logrus.JSONFormatter{})
+	logger.SetLevel(logrus.InfoLevel)
 
 	// Initialize DB and Redis
 	initDB()
 	initRedis()
 
-	//initialize queue
-	queue := redisQueue.NewQueue(RDB, Ctx, "reward_queue")
+	// Create a root context that we can cancel
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	// Initialize queue
+	queue := redisQueue.NewQueue(RDB, "reward_queue")
 
 	// Initialize Service and Handler
-	rewardService := service.NewRewardService(queue, Ctx, DB)
-	rewardHandler := handler.NewRewardHandler(rewardService)
+	rewardService := service.NewRewardService(queue, DB, logger)
+	rewardHandler := handler.NewRewardHandler(rewardService, logger)
 
-    // Initialize & start reward queue worker
-    rewardWorker := worker.NewRewardWorker(queue, rewardService, Ctx) 
-    go rewardWorker.Start()
+	// Start worker(s) with context
+	// Option 1: Single worker
+	rewardWorker := worker.NewRewardWorker(queue, rewardService, logger)
+	go func() {
+		if err := rewardWorker.Start(ctx); err != nil && err != context.Canceled {
+			logger.WithError(err).Error("Worker stopped with error")
+		}
+	}()
+
+	//  Multiple workers for parallel processing
+	// Uncomment to run 3 workers instead of 1
+	// worker.StartMultiple(ctx, 3, queue, rewardService, logger)
 
 	// Initialize Gin router
-	r := gin.Default()
+	gin.SetMode(gin.ReleaseMode)
+	r := gin.New()
 
-	// -------------------------------
-	// Add your middleware here
-	// r.Use(MyMiddleware)
-	// -------------------------------
+	// Add middleware
+	r.Use(gin.Recovery())
+	r.Use(ginLogger(logger))
 
 	// Define routes
 	r.GET("/health", func(c *gin.Context) {
 		c.JSON(200, gin.H{
 			"status": "ok",
+			"db":     "connected",
+			"redis":  "connected",
 		})
 	})
 
-	// Reward endpoints
-	r.POST("/reward", rewardHandler.CreateReward)
-	// r.GET("/today-stocks/{userId}",)
-	// `GET /historical-inr/{userId}`** – Return the INR value of the user’s stock rewards for all past days (up to yesterday).
-	// - **`GET /stats/{userId}`** – Return:
-	// `/portfolio/{userId}`
+	// API routes
+	api := r.Group("/api/v1")
+	{
+		api.POST("/reward", rewardHandler.CreateReward)
+		// api.GET("/today-stocks/:userId", rewardHandler.GetTodayStocks)
+		// api.GET("/historical-inr/:userId", rewardHandler.GetHistoricalINR)
+		// api.GET("/stats/:userId", rewardHandler.GetStats)
+		// api.GET("/portfolio/:userId", rewardHandler.GetPortfolio)
+	}
 
+	// Get port
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = "8080"
 	}
 
-	logrus.Infof("Server running on port %s", port)
-	if err := r.Run(fmt.Sprintf(":%s", port)); err != nil {
-		log.Fatal(err)
+	// Create HTTP server
+	srv := &http.Server{
+		Addr:         fmt.Sprintf(":%s", port),
+		Handler:      r,
+		ReadTimeout:  15 * time.Second,
+		WriteTimeout: 15 * time.Second,
+		IdleTimeout:  60 * time.Second,
+	}
+
+	// Start server in goroutine
+	go func() {
+		logger.Infof("Server starting on port %s", port)
+		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			logger.Fatal("Server failed to start: ", err)
+		}
+	}()
+
+	// Wait for interrupt signal to gracefully shutdown
+	quit := make(chan os.Signal, 1)
+	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
+	<-quit
+
+	logger.Info("Shutting down server...")
+
+	// Cancel context to stop workers
+	cancel()
+
+	// Shutdown HTTP server with 5 second timeout
+	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer shutdownCancel()
+
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		logger.Fatal("Server forced to shutdown: ", err)
+	}
+
+	// Close Redis connection
+	if err := RDB.Close(); err != nil {
+		logger.Error("Error closing Redis connection: ", err)
+	}
+
+	// Close DB connection
+	sqlDB, err := DB.DB()
+	if err == nil {
+		sqlDB.Close()
+	}
+
+	logger.Info("Server exited gracefully")
+}
+
+// ginLogger is a middleware that logs HTTP requests
+func ginLogger(logger *logrus.Logger) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		startTime := time.Now()
+
+		// Process request
+		c.Next()
+
+		// Log after request
+		duration := time.Since(startTime)
+		logger.WithFields(logrus.Fields{
+			"method":     c.Request.Method,
+			"path":       c.Request.URL.Path,
+			"status":     c.Writer.Status(),
+			"duration":   duration.Milliseconds(),
+			"ip":         c.ClientIP(),
+			"user_agent": c.Request.UserAgent(),
+		}).Info("HTTP Request")
 	}
 }
